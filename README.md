@@ -17,18 +17,14 @@ No ads, no rows of recommendations, no account.
   clock on the left with its flag and weather. The middle stays clear for the photo.
 - **Your Apps** first, in the order you want, then **Other Apps** A–Z, then **Inputs**: Google TV,
   HDMI 1–4 and AV. Rename any input, or keep the names set in the TV's settings.
-- **Five layouts** for Home, under **Settings → Look**:
+- **Two layouts** for Home, under **Settings → Look**:
   - **Tiles**: the 16:9 grid, with adjustable spacing across and down.
   - **Pills**: round icon and name on light frosted glass.
-  - **Rows**: one row per section that scrolls sideways.
-  - **Metro**: flat coloured tiles in mixed sizes that touch, like the Windows 8 Start screen.
-  - **Dock**: your apps in a glass bar that magnifies as you move, like the macOS Dock. When they
-    don't all fit it pages sideways, with dots under it; Other Apps and Inputs sit below.
-- **Focus like the Dock, in every layout**: the selected tile grows, the two beside it grow a little,
+- **Focus like the macOS Dock**: the selected tile grows, the two beside it grow a little,
   and the rest of its row slides left and right to make room; nothing else moves. Its name shows in a
   small frosted pill above it, as in the macOS Dock. Scrolling glides on a
   spring, so holding the D-pad down moves smoothly instead of in jumps.
-- **Four icon sizes** (Tiny, Small, Medium, Large), plus a separate **Dock size**. Every layout
+- **Four icon sizes** (Tiny, Small, Medium, Large). Each layout
   remembers its own size, section background and blur, so switching back finds it as you left it.
 - **Section backgrounds** of frosted glass, with the blur Light, Medium or Hard.
 - **Updates itself** from this repo's GitHub releases: a new version downloads in the background and
@@ -152,7 +148,7 @@ adb shell appops set com.beeshtv.home REQUEST_INSTALL_PACKAGES allow
 
 | Page | |
 |---|---|
-| Look | Layout, icon size (and Dock size), spacing for Tiles, section background and its blur |
+| Look | Layout, icon size, spacing for Tiles, section background and its blur |
 | Wallpaper | Style, shuffle on or off (off keeps the photo on screen), how often it changes, next photo, fetch new photos |
 | World clock | The city on the left of the menu bar, or off |
 | Updates | Installed version, check now, download and install, automatic downloads on or off |

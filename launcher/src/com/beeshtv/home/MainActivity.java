@@ -121,15 +121,11 @@ public class MainActivity extends Activity {
         TvInputInfo info;
     }
 
-    /**
-     * One group of tiles on Home, with its own column count for D-pad movement, or spatial when its
-     * tiles don't sit in even columns (Rows, Metro).
-     */
+    /** One group of tiles on Home, with its own column count for D-pad movement. */
     static final class Section {
         final int kind;
         final List<View> cards = new ArrayList<>();
         int cols = Integer.MAX_VALUE;
-        boolean spatial;
         Section(int kind) { this.kind = kind; }
     }
 
@@ -726,9 +722,9 @@ public class MainActivity extends Activity {
         if (changed != null) packageSeq = changed.getSequenceNumber();
         apps.clear();
         // The largest anything is drawn, zoom included, whatever the size settings: an icon in the
-        // biggest dock under focus, a banner across two of the biggest tiles under focus.
-        int iconMax = dp(DOCK[DOCK.length - 1] * DOCK_ZOOM);
-        int bannerW = Math.round(2 * availWidth() / (float) METRO_COLS[METRO_COLS.length - 1] * FOCUS_SCALE);
+        // biggest pill under focus, a banner across the biggest tile under focus.
+        int iconMax = dp(PILL_H[PILL_H.length - 1] * 1.1f);
+        int bannerW = Math.round(availWidth() / (float) TILE_COLS[TILE_COLS.length - 1] * FOCUS_SCALE);
         android.content.res.Resources res = getResources();
         Intent q = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         for (ResolveInfo ri : pm.queryIntentActivities(q, 0)) {
@@ -785,12 +781,6 @@ public class MainActivity extends Activity {
         sectionGlass.clear();
         look = prefs.layout();
         size = prefs.iconSize();
-        if (look == Prefs.DOCK) {
-            fillDock(yours);
-            addSection(SEC_OTHER, R.drawable.ic_grid, "Other Apps", others, dp(SECTION_GAP));
-            addSection(SEC_INPUTS, R.drawable.ic_input, "Inputs", inputs(), dp(SECTION_GAP));
-            return;
-        }
         homeList.addView(new View(this), new LinearLayout.LayoutParams(1, dp(CONTENT_TOP - BAR_H)));
         addSection(SEC_YOURS, R.drawable.ic_grid, "Your Apps", yours, 0);
         addSection(SEC_OTHER, R.drawable.ic_grid, "Other Apps", others, dp(SECTION_GAP));
@@ -811,7 +801,7 @@ public class MainActivity extends Activity {
         block.setClipChildren(false);
         block.setClipToPadding(false);
         block.setPadding(pad, pad, pad, pad);
-        if (prefs.sectionWrap() && prefs.hasSectionBackground()) {
+        if (prefs.sectionWrap()) {
             // Frosted glass: the blurred photo behind the section, like the Apps page.
             BlurView glass = new BlurView(this, dp(look == Prefs.PILLS ? 28 : 12) + pad);
             glass.letChildrenOut();
@@ -830,23 +820,16 @@ public class MainActivity extends Activity {
             s.cards.add(card);
             cardPos.put(card, new int[]{index, i});
         }
-        switch (look) {
-            case Prefs.ROWS: block.addView(scrollRow(s)); break;
-            case Prefs.METRO: block.addView(metroWall(s, items, kind)); break;
-            default: grid(block, s); break;
-        }
+        grid(block, s);
     }
 
     /** One tile in the current layout. */
     private View tileFor(Object item, int kind, int i) {
-        switch (look) {
-            case Prefs.PILLS: return pill(item);
-            case Prefs.METRO: return metroTile(item, metroSpan(item, kind, i));
-            default: return item instanceof App ? tile((App) item) : inputTile((Input) item);
-        }
+        if (look == Prefs.PILLS) return pill(item);
+        return item instanceof App ? tile((App) item) : inputTile((Input) item);
     }
 
-    // ---- Tiles and Pills: a plain grid
+    // ---- Tiles and Pills, the two layouts: a plain grid
 
     // Per icon size: tiny, small, medium, large.
     private static final int[] TILE_COLS = {10, 8, 6, 5}, PILL_COLS = {7, 6, 5, 4}, PILL_H = {40, 48, 56, 66};
@@ -938,411 +921,6 @@ public class MainActivity extends Activity {
         return p;
     }
 
-    // ---- Rows: one row per section that scrolls sideways, like a streaming app
-
-    private static final float[] ROW_VISIBLE = {9f, 7f, 5.5f, 4.5f};
-
-    private View scrollRow(Section s) {
-        s.cols = s.cards.size();
-        int gap = dp(GAP * 2), w = Math.round((availWidth() - (ROW_VISIBLE[size] - 1) * gap) / ROW_VISIBLE[size]);
-        HorizontalScrollView sv = new HorizontalScrollView(this) {
-            // We scroll to the focused tile ourselves, with room for it to grow.
-            @Override protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect r) { return 0; }
-        };
-        sv.setHorizontalScrollBarEnabled(false);
-        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        sv.setClipChildren(false);
-        sv.setClipToPadding(false);
-        LinearLayout row = new LinearLayout(this);
-        row.setClipChildren(false);
-        row.setClipToPadding(false);
-        for (int i = 0; i < s.cards.size(); i++) row.addView(s.cards.get(i), llp(w, -2, i == 0 ? 0 : gap, 0, 0, 0));
-        sv.addView(row, new FrameLayout.LayoutParams(-2, -2));
-        return sv;
-    }
-
-    private void scrollRowTo(View card) {
-        if (!(card.getParent() instanceof LinearLayout)) return;
-        View p = (View) card.getParent().getParent();
-        if (!(p instanceof HorizontalScrollView)) return;
-        HorizontalScrollView sv = (HorizontalScrollView) p;
-        int margin = dp(48), x = sv.getScrollX(), w = sv.getWidth();
-        if (card.getLeft() - margin < x) glide(sv, Math.max(0, card.getLeft() - margin), 0);
-        else if (card.getRight() + margin > x + w) glide(sv, card.getRight() + margin - w, 0);
-    }
-
-    // ---- Metro: flat coloured live tiles in mixed sizes, like Windows 8
-
-    private static final int[] METRO_COLS = {14, 12, 10, 8};
-    /** Tiles touch, as on the Windows 8 Start screen. */
-    private static final int METRO_GAP = 0;
-    /** Tiles meet at nearly square corners; only the wall's own outer corners are rounded. */
-    private static final int METRO_RADIUS = 2, METRO_WALL_RADIUS = 6;
-    private static final int[] METRO_COLOURS = {0xFF2D89EF, 0xFF00A300, 0xFFDA532C, 0xFF603CBA, 0xFFB91D47,
-            0xFF00ABA9, 0xFFE3A21A, 0xFF1E7145};
-    private final Map<String, Integer> accents = new HashMap<>();
-
-    private int metroCell() {
-        int cols = METRO_COLS[size];
-        return (availWidth() - (cols - 1) * dp(METRO_GAP)) / cols;
-    }
-
-    /** Columns × rows: the first of Your apps is large, apps with a banner are wide, the rest square. */
-    private static int[] metroSpan(Object item, int kind, int i) {
-        if (!(item instanceof App)) return new int[]{1, 1};
-        App a = (App) item;
-        if (kind == SEC_YOURS && i == 0) return new int[]{2, 2};
-        return a.isBanner ? new int[]{2, 1} : new int[]{1, 1};
-    }
-
-    private View metroTile(Object item, int[] span) {
-        int cell = metroCell(), gap = dp(METRO_GAP);
-        int w = span[0] * cell + (span[0] - 1) * gap, h = span[1] * cell + (span[1] - 1) * gap;
-        FrameLayout t = new FrameLayout(this);
-        t.setTag(item);
-        t.setTag(R.id.span, span);
-        t.setId(View.generateViewId());
-        t.setFocusable(true);
-        t.setClipToOutline(true);
-        t.setOutlineProvider(roundOutline(METRO_RADIUS));
-        t.setOutlineAmbientShadowColor(Color.TRANSPARENT);
-        t.setOutlineSpotShadowColor(Color.TRANSPARENT);
-        String label;
-        if (item instanceof App) {
-            App a = (App) item;
-            label = a.label;
-            t.setBackgroundColor(accent(a));
-            if (a.isBanner && span[0] == 2) {
-                ImageView img = new ImageView(this);
-                img.setImageDrawable(a.art);
-                if (span[1] == 1) {
-                    img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                } else {
-                    // A big square tile: the whole banner across it, on the banner's own edge colour, so
-                    // a wide logo isn't cut off at the sides.
-                    img.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    t.setBackgroundColor(edgeColour(a.art, accent(a)));
-                }
-                t.addView(img, new FrameLayout.LayoutParams(-1, -1));
-                label = null;
-            } else {
-                ImageView img = new ImageView(this);
-                img.setImageDrawable(a.icon);
-                int s = Math.min(w, h) * 2 / 5;
-                t.addView(img, new FrameLayout.LayoutParams(s, s, Gravity.CENTER));
-            }
-            t.setOnClickListener(v -> launchApp(a));
-        } else {
-            Input in = (Input) item;
-            label = in.label;
-            t.setBackgroundColor(METRO_COLOURS[3]);
-            ImageView img = new ImageView(this);
-            img.setImageResource(in.id == null ? R.drawable.ic_home : R.drawable.ic_input);
-            img.setImageTintList(ColorStateList.valueOf(Ui.TEXT));
-            int s = Math.min(w, h) / 3;
-            t.addView(img, new FrameLayout.LayoutParams(s, s, Gravity.CENTER));
-            t.setOnClickListener(v -> switchInput(in));
-        }
-        if (label != null && cell >= dp(64)) {
-            TextView name = Ui.text(this, 10 + size, 500, Ui.TEXT);
-            name.setText(label);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            t.addView(name, lp(-1, -2, Gravity.BOTTOM | Gravity.START, dp(8), 0, dp(8), dp(6)));
-        }
-        addFocus(t);
-        return t;
-    }
-
-    /** Packs tiles left to right, top to bottom, each into the first gap it fits, like the Start screen. */
-    private View metroWall(Section s, List<?> items, int kind) {
-        s.spatial = true;
-        int cols = METRO_COLS[size], cell = metroCell(), gap = dp(METRO_GAP), step = cell + gap;
-        List<boolean[]> used = new ArrayList<>();
-        FrameLayout box = new FrameLayout(this);
-        box.setClipChildren(false);
-        int bottom = 0;
-        for (View t : s.cards) {
-            int[] span = (int[]) t.getTag(R.id.span);
-            int r = 0, c = 0;
-            search:
-            for (r = 0; ; r++) {
-                for (c = 0; c + span[0] <= cols; c++) if (fits(used, r, c, span, cols)) break search;
-            }
-            for (int y = r; y < r + span[1]; y++) {
-                while (used.size() <= y) used.add(new boolean[cols]);
-                for (int x = c; x < c + span[0]; x++) used.get(y)[x] = true;
-            }
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    span[0] * cell + (span[0] - 1) * gap, span[1] * cell + (span[1] - 1) * gap);
-            lp.leftMargin = c * step;
-            lp.topMargin = r * step;
-            box.addView(t, lp);
-            t.setTag(R.id.corners, new int[]{r, c});
-            bottom = Math.max(bottom, lp.topMargin + lp.height);
-        }
-        box.setMinimumHeight(bottom);
-        // Round only the corners of the wall's outline: a tile's corner with no tile beside it either way.
-        for (View t : s.cards) {
-            int[] at = (int[]) t.getTag(R.id.corners), span = (int[]) t.getTag(R.id.span);
-            int r = at[0], c = at[1], w = span[0], h = span[1];
-            float in = dp(METRO_RADIUS), out = dp(METRO_WALL_RADIUS);
-            float tl = !taken(used, r - 1, c, cols) && !taken(used, r, c - 1, cols) ? out : in;
-            float tr = !taken(used, r - 1, c + w - 1, cols) && !taken(used, r, c + w, cols) ? out : in;
-            float br = !taken(used, r + h, c + w - 1, cols) && !taken(used, r + h - 1, c + w, cols) ? out : in;
-            float bl = !taken(used, r + h, c, cols) && !taken(used, r + h - 1, c - 1, cols) ? out : in;
-            float[] radii = {tl, tl, tr, tr, br, br, bl, bl};
-            t.setTag(R.id.corners, radii);
-            t.setOutlineProvider(cornersOutline(radii));
-        }
-        return box;
-    }
-
-    private static boolean taken(List<boolean[]> used, int r, int c, int cols) {
-        return r >= 0 && r < used.size() && c >= 0 && c < cols && used.get(r)[c];
-    }
-
-    /** Each corner its own radius. Clipping to such a shape needs Android 13; before, all corners match. */
-    private ViewOutlineProvider cornersOutline(float[] radii) {
-        return new ViewOutlineProvider() {
-            @Override public void getOutline(View v, Outline o) {
-                if (Build.VERSION.SDK_INT >= 33) {
-                    android.graphics.Path p = new android.graphics.Path();
-                    p.addRoundRect(new android.graphics.RectF(0, 0, v.getWidth(), v.getHeight()), radii,
-                            android.graphics.Path.Direction.CW);
-                    o.setPath(p);
-                } else {
-                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radii[0] == radii[2] ? radii[0] : dp(METRO_RADIUS));
-                }
-            }
-        };
-    }
-
-    private static boolean fits(List<boolean[]> used, int r, int c, int[] span, int cols) {
-        for (int y = r; y < r + span[1]; y++) {
-            if (y >= used.size()) continue;
-            for (int x = c; x < c + span[0]; x++) if (x >= cols || used.get(y)[x]) return false;
-        }
-        return true;
-    }
-
-    /** The colour down a banner's left and right edges, to continue it past them; fallback if it varies. */
-    private static int edgeColour(Drawable art, int fallback) {
-        try {
-            Bitmap b = Bitmap.createBitmap(32, 18, Bitmap.Config.ARGB_8888);
-            Drawable d = art.getConstantState() != null ? art.getConstantState().newDrawable().mutate() : art;
-            d.setBounds(0, 0, 32, 18);
-            d.draw(new Canvas(b));
-            long r = 0, g = 0, bl = 0;
-            int n = 0, lo = 255 * 3, hi = 0;
-            for (int y = 0; y < 18; y++) for (int x : new int[]{0, 1, 30, 31}) {
-                int p = b.getPixel(x, y);
-                r += Color.red(p); g += Color.green(p); bl += Color.blue(p); n++;
-                int sum = Color.red(p) + Color.green(p) + Color.blue(p);
-                lo = Math.min(lo, sum); hi = Math.max(hi, sum);
-            }
-            b.recycle();
-            // A busy edge (a photo, a gradient) has no one colour to carry on with.
-            if (hi - lo > 120) return fallback;
-            return Color.rgb((int) (r / n), (int) (g / n), (int) (bl / n));
-        } catch (RuntimeException e) {
-            return fallback;
-        }
-    }
-
-    /** A solid colour from the app's icon, deep enough for white text; a Metro colour if it's grey. */
-    private int accent(App a) {
-        Integer known = accents.get(a.pkg);
-        if (known != null) return known;
-        int colour = METRO_COLOURS[Math.floorMod(a.pkg.hashCode(), METRO_COLOURS.length)];
-        try {
-            Bitmap b = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888);
-            Drawable d = a.icon.getConstantState() != null ? a.icon.getConstantState().newDrawable().mutate() : a.icon;
-            d.setBounds(0, 0, 12, 12);
-            d.draw(new Canvas(b));
-            long r = 0, g = 0, bl = 0, n = 0;
-            float[] hsv = new float[3];
-            for (int y = 0; y < 12; y++) for (int x = 0; x < 12; x++) {
-                int p = b.getPixel(x, y);
-                if (Color.alpha(p) < 200) continue;
-                Color.colorToHSV(p, hsv);
-                if (hsv[1] < 0.25f || hsv[2] < 0.15f) continue;
-                r += Color.red(p); g += Color.green(p); bl += Color.blue(p); n++;
-            }
-            if (n >= 6) {
-                Color.colorToHSV(Color.rgb((int) (r / n), (int) (g / n), (int) (bl / n)), hsv);
-                hsv[1] = Math.max(hsv[1], 0.55f);
-                hsv[2] = Math.max(0.45f, Math.min(hsv[2], 0.72f));
-                colour = Color.HSVToColor(hsv);
-            }
-        } catch (RuntimeException ignored) { }
-        accents.put(a.pkg, colour);
-        return colour;
-    }
-
-    private Drawable metroBorder(View tile) {
-        GradientDrawable g = new GradientDrawable();
-        Object radii = tile.getTag(R.id.corners);
-        if (radii instanceof float[] && Build.VERSION.SDK_INT >= 33) g.setCornerRadii((float[]) radii);
-        else g.setCornerRadius(dp(METRO_RADIUS));
-        g.setStroke(dp(2), Ui.TEXT);
-        return g;
-    }
-
-    // ---- Dock: Your apps in a glass bar at the foot of the screen, magnifying like the macOS Dock
-
-    private static final int[] DOCK = {44, 56, 72, 88};
-    /** How much the focused dock icon grows. */
-    private static final float DOCK_ZOOM = 1.35f;
-    private LinearLayout dockRow;
-
-    private FrameLayout dockStrip;
-    private LinearLayout dockDots;
-    private int dockPerPage = 1, dockPageW, dockPage;
-
-    /**
-     * Your apps in a glass bar at the foot of the screen, at the icon size you chose. Whatever doesn't
-     * fit goes on the next page of the dock: moving past the last icon slides the next page in, and
-     * dots under the bar show which page you're on.
-     */
-    private void fillDock(List<App> yours) {
-        Section s = new Section(SEC_YOURS);
-        sections.add(s);
-        int gap = dp(10), pad = dp(10), d = dp(DOCK[prefs.dockSize()]), n = yours.size();
-        // Each page has a margin on both sides for its end icons to grow into.
-        int m = d * 2 / 5, room = availWidth() - 2 * pad - dp(24);
-        dockPerPage = Math.max(1, Math.min(n, (room - 2 * m + gap) / (d + gap)));
-        int pages = Math.max(1, (n + dockPerPage - 1) / dockPerPage);
-        dockPageW = 2 * m + dockPerPage * d + (dockPerPage - 1) * gap;
-        dockPage = 0;
-        int boxH = Math.round(d * 1.55f) + dp(44) + 2 * pad + (pages > 1 ? dp(16) : 0);
-
-        int screenH = getResources().getDisplayMetrics().heightPixels;
-        homeList.addView(new View(this), new LinearLayout.LayoutParams(1, Math.max(0, screenH - dp(BAR_H) - dp(56) - boxH)));
-        FrameLayout box = new FrameLayout(this);
-        box.setClipChildren(false);
-
-        // The bar is one page wide; the strip of every page slides behind it, clipped at its sides only.
-        FrameLayout bar = new FrameLayout(this) {
-            @Override protected void dispatchDraw(Canvas c) {
-                c.save();
-                c.clipRect(getPaddingLeft(), -getHeight(), getWidth() - getPaddingRight(), getHeight() * 2);
-                super.dispatchDraw(c);
-                c.restore();
-            }
-        };
-        bar.setClipChildren(false);
-        bar.setClipToPadding(false);
-        bar.setPadding(pad, pad, pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(22));
-        bg.setColor(0x38FFFFFF);
-        bg.setStroke(Math.max(1, dp(0.75f)), 0x40FFFFFF);
-        bar.setBackground(bg);
-        dockStrip = new FrameLayout(this);
-        dockStrip.setClipChildren(false);
-        dockRow = new LinearLayout(this);
-        dockRow.setGravity(Gravity.BOTTOM);
-        dockRow.setClipChildren(false);
-        int i = 0;
-        for (App a : yours) {
-            View icon = dockIcon(a, d);
-            int col = i % dockPerPage;
-            int left = col == 0 ? (i == 0 ? m : 2 * m) : gap;
-            dockRow.addView(icon, llp(d, d, left, 0, 0, 0));
-            s.cards.add(icon);
-            cardPos.put(icon, new int[]{0, i++});
-        }
-        dockStrip.addView(dockRow, new FrameLayout.LayoutParams(-2, d));
-        bar.addView(dockStrip, new FrameLayout.LayoutParams(dockPageW, d));
-        s.cols = s.cards.size();
-
-        box.addView(bar, lp(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0, 0, 0, pages > 1 ? dp(16) : 0));
-        dockDots = new LinearLayout(this);
-        if (pages > 1) {
-            for (int k = 0; k < pages; k++) {
-                View dot = new View(this);
-                GradientDrawable g = new GradientDrawable();
-                g.setShape(GradientDrawable.OVAL);
-                dot.setBackground(g);
-                dockDots.addView(dot, llp(dp(6), dp(6), k == 0 ? 0 : dp(7), 0, 0, 0));
-            }
-            box.addView(dockDots, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
-            paintDockDots();
-        }
-        homeList.addView(box, new LinearLayout.LayoutParams(-1, boxH));
-    }
-
-    private void paintDockDots() {
-        for (int k = 0; k < dockDots.getChildCount(); k++) {
-            ((GradientDrawable) dockDots.getChildAt(k).getBackground()).setColor(k == dockPage ? Ui.TEXT : 0x66FFFFFF);
-        }
-    }
-
-    private View dockIcon(App app, int px) {
-        FrameLayout c = new FrameLayout(this);
-        c.setTag(app);
-        c.setId(View.generateViewId());
-        c.setFocusable(true);
-        c.setClipToOutline(true);
-        float r = px * 0.225f / getResources().getDisplayMetrics().density;
-        c.setOutlineProvider(roundOutline(r));
-        c.setOutlineAmbientShadowColor(Color.TRANSPARENT);
-        c.setOutlineSpotShadowColor(Color.TRANSPARENT);
-        ImageView img = new ImageView(this);
-        img.setImageDrawable(app.icon);
-        c.setBackgroundColor(0xFF1C1C1E);
-        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        c.addView(img, new FrameLayout.LayoutParams(-1, -1));
-        c.setContentDescription(app.label);
-        c.setOnClickListener(v -> launchApp(app));
-        addFocus(c);
-        return c;
-    }
-
-    /** The focused icon and its neighbours grow from the bottom and push the rest aside. */
-    private void dockFocus(View v, boolean has) {
-        if (dockRow == null) return;
-        if (!has) {
-            handler.post(() -> {
-                View f = getCurrentFocus();
-                if (f != null && f.getParent() == dockRow) return;
-                for (int k = 0; k < dockRow.getChildCount(); k++) {
-                    View c = dockRow.getChildAt(k);
-                    c.animate().scaleX(1f).scaleY(1f).translationX(0).setInterpolator(FOCUS_EASE).setDuration(260).start();
-                }
-            });
-            return;
-        }
-        // Focused before its first layout (a cold start): try again once the icons have a size.
-        if (v.getWidth() == 0) { v.post(() -> { if (v.hasFocus()) dockFocus(v, true); }); return; }
-        int f = dockRow.indexOfChild(v), n = dockRow.getChildCount();
-        int pageNow = f / dockPerPage;
-        if (pageNow != dockPage) {
-            dockPage = pageNow;
-            dockStrip.animate().translationX(-dockPage * dockPageW).setInterpolator(Ui.EASE).setDuration(320).start();
-            paintDockDots();
-        }
-        float[] scale = new float[n], extra = new float[n];
-        for (int k = 0; k < n; k++) {
-            View c = dockRow.getChildAt(k);
-            int d = Math.abs(k - f);
-            scale[k] = d == 0 ? DOCK_ZOOM : d == 1 ? 1.15f : d == 2 ? 1.05f : 1f;
-            extra[k] = (scale[k] - 1f) * c.getWidth();
-        }
-        for (int k = 0; k < n; k++) {
-            View c = dockRow.getChildAt(k);
-            float tx = 0;
-            if (k != f) {
-                tx = extra[f] / 2 + extra[k] / 2;
-                for (int j = Math.min(k, f) + 1; j < Math.max(k, f); j++) tx += extra[j];
-                if (k < f) tx = -tx;
-            }
-            c.setPivotX(c.getWidth() / 2f);
-            c.setPivotY(c.getHeight());
-            c.animate().scaleX(scale[k]).scaleY(scale[k]).translationX(tx).setInterpolator(FOCUS_EASE).setDuration(300).start();
-        }
-    }
-
     // ---- shared by the layouts
 
     private Section sectionOf(View v) {
@@ -1384,14 +962,8 @@ public class MainActivity extends Activity {
     /** Focus: the tile zooms and the rest of its section dims; keeps its row in view. */
     private void addFocus(View card) {
         card.setOnFocusChangeListener((v, has) -> {
-            switch (look) {
-                case Prefs.DOCK:
-                    if (v.getParent() == dockRow) dockFocus(v, has); else pushFocus(v, has, FOCUS_SCALE);
-                    break;
-                case Prefs.PILLS: ((Pill) v).paint(has); pushFocus(v, has, 1.1f); break;
-                case Prefs.METRO: v.setForeground(has ? metroBorder(v) : null); pushFocus(v, has, 1.1f); break;
-                default: pushFocus(v, has, FOCUS_SCALE); break;
-            }
+            if (look == Prefs.PILLS) { ((Pill) v).paint(has); pushFocus(v, has, 1.1f); }
+            else pushFocus(v, has, FOCUS_SCALE);
             // Focus left the tiles (menu bar, a panel): bring every section back to full brightness.
             if (!has) handler.post(() -> {
                 if (!cardPos.containsKey(getCurrentFocus())) { spotlight(null); showName(null); }
@@ -1402,13 +974,10 @@ public class MainActivity extends Activity {
             if (!has) return;
             int[] pos = cardPos.get(v);
             lastPos = pos;
-            // The dock sits at the foot of the first screen; going back up to it shows that screen again.
-            if (look == Prefs.DOCK && v.getParent() == dockRow) { glide(homeScroll, 0, 0); return; }
-            if (look == Prefs.ROWS) scrollRowTo(v);
             // The first row of Your apps keeps the photo in view; anything lower scrolls up.
             View first = firstCard();
             if (pos != null && pos[0] == 0 && first != null && centre(v)[1] - centre(first)[1] < dp(8)) glide(homeScroll, 0, 0);
-            else ensureVisible(homeScroll, look == Prefs.ROWS || look == Prefs.METRO ? v : (View) v.getParent(), dp(64));
+            else ensureVisible(homeScroll, (View) v.getParent(), dp(64));
         });
     }
 
@@ -1521,7 +1090,6 @@ public class MainActivity extends Activity {
         android.graphics.drawable.ColorDrawable v;
         if (fg instanceof android.graphics.drawable.ColorDrawable) v = (android.graphics.drawable.ColorDrawable) fg;
         else {
-            // Metro's focus border is the foreground too; the focused tile is never veiled.
             if (!on) return;
             v = new android.graphics.drawable.ColorDrawable(Color.BLACK);
             v.setAlpha(0);
@@ -1539,9 +1107,8 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Focus, as in the Dock: the tile grows, its neighbours in the row grow a little, and the rest of the
-     * row moves aside to make room; the rows above and below step away too. Metro's mosaic opens up
-     * around the tile instead. Leaving the section puts everything back.
+     * Focus, like the macOS Dock: the tile grows, its neighbours in the row grow a little, and the rest
+     * of the row moves aside to make room. Leaving the section puts everything back.
      */
     private void pushFocus(View v, boolean has, float focusScale) {
         Section s = sectionOf(v);
@@ -1556,10 +1123,10 @@ public class MainActivity extends Activity {
         }
         // Focused before its first layout (a cold start): try again once the tiles have a size.
         if (v.getWidth() == 0) { v.post(() -> { if (v.hasFocus()) pushFocus(v, true, focusScale); }); return; }
-        if (s.spatial) openMosaic(s, v, focusScale); else pushRow(s, v, focusScale);
+        pushRow(s, v, focusScale);
     }
 
-    /** How much a tile beside the focused one grows, by how far away it is: as in the Dock, but gentler. */
+    /** How much a tile beside the focused one grows, by how far away it is. */
     private static float neighbourScale(float focusScale, int away) {
         return away == 0 ? focusScale : away == 1 ? 1f + (focusScale - 1f) * 0.45f : away == 2 ? 1f + (focusScale - 1f) * 0.12f : 1f;
     }
@@ -1576,9 +1143,7 @@ public class MainActivity extends Activity {
         }
         // The focused tile stays where it is; each side is laid out outwards from it at the usual gap,
         // the gaps closing up (never below touching) where the row would spill past the section's edge.
-        // A sideways-scrolling row (Rows) has no edge.
-        boolean edged = look != Prefs.ROWS;
-        float slack = dp(INSET), edgeL = edged ? -slack : -Float.MAX_VALUE, edgeR = edged ? availWidth() + slack : Float.MAX_VALUE;
+        float slack = dp(INSET), edgeL = -slack, edgeR = availWidth() + slack;
         cx[f] = left[f] + width[f] / 2f;
         if (f < n - 1) {
             float gap = left[f + 1] - (left[f] + width[f]), from = cx[f] + width[f] * scale[f] / 2f, need = 0;
@@ -1595,7 +1160,7 @@ public class MainActivity extends Activity {
             float x = from;
             for (int k = f - 1; k >= 0; k--) { x -= gap; cx[k] = x - width[k] * scale[k] / 2f; x -= width[k] * scale[k]; }
         }
-        // Only the focused row moves, as in the Dock; the rest of the section stays where it is.
+        // Only the focused row moves; the rest of the section stays where it is.
         for (int i = 0; i < s.cards.size(); i++) {
             View c = s.cards.get(i);
             if (i / cols == row) {
@@ -1605,14 +1170,6 @@ public class MainActivity extends Activity {
                 move(c, 1f, 0f, 0f, 0);
             }
         }
-    }
-
-    /**
-     * Metro: the focused tile grows over its neighbours and nothing else moves, so the wall stays tight,
-     * with no gaps opening up in it.
-     */
-    private void openMosaic(Section s, View v, float focusScale) {
-        for (View c : s.cards) move(c, c == v ? focusScale : 1f, 0f, 0f, c == v ? 2 : 0);
     }
 
     /** Everything in the section back to where it was. */
@@ -1975,7 +1532,7 @@ public class MainActivity extends Activity {
             }
         }
         if (onCard) {
-            if (sectionOf(f).spatial) moveSpatial(f, code); else moveOnHome(f, code);
+            moveOnHome(f, code);
             return true;
         }
         if (row >= 0) { moveInLibrary(row, code); return true; }
@@ -2011,35 +1568,6 @@ public class MainActivity extends Activity {
                 break;
         }
         if (target != null) target.requestFocus();
-    }
-
-    /**
-     * To the nearest tile in that direction, for layouts without even columns. It looks within 45° of
-     * the direction first; going up or down it then looks anywhere above or below. Up from the top
-     * row goes to the menu bar.
-     */
-    private void moveSpatial(View f, int code) {
-        boolean vertical = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
-        if (!vertical && code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT) return;
-        float[] a = centre(f);
-        View target = null;
-        for (int pass = 0; pass < 2 && target == null; pass++) {
-            float best = Float.MAX_VALUE;
-            for (Section s : sections) for (View c : s.cards) {
-                if (c == f) continue;
-                float[] b = centre(c);
-                float dx = b[0] - a[0], dy = b[1] - a[1];
-                float along = code == KeyEvent.KEYCODE_DPAD_LEFT ? -dx : code == KeyEvent.KEYCODE_DPAD_RIGHT ? dx
-                        : code == KeyEvent.KEYCODE_DPAD_UP ? -dy : dy;
-                float across = Math.abs(vertical ? dx : dy);
-                if (along < dp(4) || pass == 0 && across > along) continue;
-                float score = along + 2 * across;
-                if (score < best) { best = score; target = c; }
-            }
-            if (!vertical) break;
-        }
-        if (target != null) target.requestFocus();
-        else if (code == KeyEvent.KEYCODE_DPAD_UP) homeTab.requestFocus();
     }
 
     /** The next menu-bar item that's showing (the update chip is only there when there's an update). */
@@ -2575,13 +2103,9 @@ public class MainActivity extends Activity {
             // The spacing rows are only there for Tiles.
             if (panel != null && "look".equals(panel.kind)) panel.refill();
         });
-        if (prefs.layout() == Prefs.DOCK) p.value("Dock size", () -> Prefs.SIZES[prefs.dockSize()],
-                d -> { prefs.setDockSize(prefs.dockSize() + d); relayout(); });
-        p.value(prefs.layout() == Prefs.DOCK ? "Icon size below" : "Icon size", () -> Prefs.SIZES[prefs.iconSize()], d -> {
+        p.value("Icon size", () -> Prefs.SIZES[prefs.iconSize()], d -> {
             prefs.setIconSize(prefs.iconSize() + d);
             relayout();
-            // In Dock these tiles are under the fold; bring them up so the change shows.
-            if (look == Prefs.DOCK) showSection(SEC_OTHER);
         });
         if (prefs.layout() == Prefs.TILES) {
             p.value("Spacing across", () -> prefs.tileGapX() + " dp",
@@ -2589,13 +2113,13 @@ public class MainActivity extends Activity {
             p.value("Spacing down", () -> prefs.tileGapY() + " dp",
                     d -> { prefs.setTileGapY(Prefs.nextOf(Prefs.TILE_GAPS, prefs.tileGapY(), d)); relayout(); });
         }
-        if (prefs.hasSectionBackground()) p.toggle("Section background", prefs::sectionWrap, v -> {
+        p.toggle("Section background", prefs::sectionWrap, v -> {
             prefs.setSectionWrap(v);
             relayout();
             // The blur level row is only there while the background is on.
             if (panel != null && "look".equals(panel.kind)) panel.refill();
         });
-        if (prefs.hasSectionBackground() && prefs.sectionWrap()) p.value("Background blur", () -> Prefs.BLUR_LEVELS[prefs.blurLevel()],
+        if (prefs.sectionWrap()) p.value("Background blur", () -> Prefs.BLUR_LEVELS[prefs.blurLevel()],
                 d -> { prefs.setBlurLevel(prefs.blurLevel() + d); relayout(); });
     }
 
@@ -2665,20 +2189,8 @@ public class MainActivity extends Activity {
     /** Rebuilds Home in the new layout behind the open Settings panel, back at the top. */
     private void relayout() {
         lastPos = null;
-        dockRow = null;
         buildPages();
         homeScroll.scrollTo(0, 0);
-    }
-
-    /** Scrolls Home so a section's first row sits in view, once it has been laid out. */
-    private void showSection(int kind) {
-        homeList.post(() -> {
-            for (Section s : sections) {
-                if (s.kind != kind || s.cards.isEmpty()) continue;
-                glide(homeScroll, 0, Math.max(0, Math.round(centre(s.cards.get(0))[1]) - dp(220)));
-                return;
-            }
-        });
     }
 
     private void openAbout() {

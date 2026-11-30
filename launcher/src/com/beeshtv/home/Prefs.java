@@ -35,8 +35,8 @@ final class Prefs {
     static final String[] DEFAULT_CITIES = {"Nepal"};
 
     /** How Home lays out its apps; see MainActivity's layouts section. */
-    static final String[] LAYOUTS = {"Tiles", "Pills", "Rows", "Metro", "Dock"};
-    static final int TILES = 0, PILLS = 1, ROWS = 2, METRO = 3, DOCK = 4;
+    static final String[] LAYOUTS = {"Tiles", "Pills"};
+    static final int TILES = 0, PILLS = 1;
     static final String[] SIZES = {"Tiny", "Small", "Medium", "Large"};
     /** Space between tiles in the Tiles layout, across and down, in dp. */
     static final int[] TILE_GAPS = {0, 5, 10, 15, 20, 30};
@@ -69,7 +69,7 @@ final class Prefs {
     /** A soft block behind each section's tiles. */
     // Icon size, section background and blur are kept per layout, so each one comes back as you left it.
 
-    /** "icon_size.tiles", "icon_size.metro"… for the current layout. */
+    /** "icon_size.tiles", "icon_size.pills" for the current layout. */
     private String perLayout(String key) { return key + "." + LAYOUTS[layout()].toLowerCase(java.util.Locale.ROOT); }
 
     boolean sectionWrap() { return sp.getBoolean(perLayout("section_wrap"), false); }
@@ -78,7 +78,8 @@ final class Prefs {
     int blurLevel() { return Math.floorMod(sp.getInt(perLayout("blur_level"), 1), BLUR_LEVELS.length); }
     void setBlurLevel(int v) { sp.edit().putInt(perLayout("blur_level"), Math.floorMod(v, BLUR_LEVELS.length)).apply(); }
 
-    int layout() { return Math.floorMod(sp.getInt("layout", TILES), LAYOUTS.length); }
+    /** Rows, Metro and Dock (2–4) are gone; a TV that had one of them gets Tiles. */
+    int layout() { return sp.getInt("layout", TILES) == PILLS ? PILLS : TILES; }
     void setLayout(int v) { sp.edit().putInt("layout", Math.floorMod(v, LAYOUTS.length)).apply(); }
 
     /**
@@ -91,13 +92,6 @@ final class Prefs {
         return Math.floorMod(sp.getInt(key, 2), SIZES.length);
     }
     void setIconSize(int v) { sp.edit().putInt(perLayout("size"), Math.floorMod(v, SIZES.length)).apply(); }
-
-    /** Size of the icons in the Dock itself; Icon size is for the tiles under it. */
-    int dockSize() { return Math.floorMod(sp.getInt("dock_size", 2), SIZES.length); }
-    void setDockSize(int v) { sp.edit().putInt("dock_size", Math.floorMod(v, SIZES.length)).apply(); }
-
-    /** Whether this layout has section backgrounds at all (Metro's tiles touch; Dock has its bar). */
-    boolean hasSectionBackground() { return layout() != METRO && layout() != DOCK; }
 
     int tileGapX() { return sp.getInt("tile_gap_x", 5); }
     void setTileGapX(int v) { sp.edit().putInt("tile_gap_x", v).apply(); }
