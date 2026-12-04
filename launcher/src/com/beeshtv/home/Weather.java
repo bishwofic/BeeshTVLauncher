@@ -64,7 +64,7 @@ final class Weather {
                 String url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
                         + "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min"
                         + "&timezone=auto&forecast_days=1";
-                String body = new String(Wallpapers.get(url), "UTF-8").trim();
+                String body = new String(Net.get(url), "UTF-8").trim();
                 // One place comes back as an object, several as an array.
                 JSONArray arr = body.startsWith("[") ? new JSONArray(body) : new JSONArray().put(new JSONObject(body));
                 Now[] now = parse(arr, places.length);

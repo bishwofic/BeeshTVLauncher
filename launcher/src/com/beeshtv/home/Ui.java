@@ -126,6 +126,41 @@ final class Ui {
      * box-blur passes (close to a gaussian), lift the saturation so colours glow through the way they
      * do on iOS, then scale back up. amount 0 is a soft blur, 1 a heavy one.
      */
+    /**
+     * Liquid Glass on its clear side: a soft blur that keeps shapes and colours readable behind the
+     * glass, from a picture of the screen at a quarter of its size.
+     */
+    static Bitmap clearBlur(Bitmap quarter) {
+        int w = quarter.getWidth(), h = quarter.getHeight();
+        int sw = Math.max(1, w / 2), sh = Math.max(1, h / 2);
+        Bitmap half = Bitmap.createScaledBitmap(quarter, sw, sh, true);
+        int[] px = new int[sw * sh];
+        half.getPixels(px, 0, sw, 0, 0, sw, sh);
+        half.recycle();
+        for (int pass = 0; pass < 2; pass++) {
+            boxBlur(px, sw, sh, 3, true);
+            boxBlur(px, sw, sh, 3, false);
+        }
+        saturate(px, 1.2f);
+        Bitmap blurred = Bitmap.createBitmap(px, sw, sh, Bitmap.Config.ARGB_8888);
+        Bitmap out = Bitmap.createScaledBitmap(blurred, w, h, true);
+        blurred.recycle();
+        return out;
+    }
+
+    /** Average brightness (0 dark … 1 white) of a part of a picture, given in the picture's own pixels. */
+    static float brightness(Bitmap b, int x, int y, int w, int h) {
+        x = Math.max(0, Math.min(x, b.getWidth() - 1));
+        y = Math.max(0, Math.min(y, b.getHeight() - 1));
+        w = Math.max(1, Math.min(w, b.getWidth() - x));
+        h = Math.max(1, Math.min(h, b.getHeight() - y));
+        int[] px = new int[w * h];
+        b.getPixels(px, 0, w, x, y, w, h);
+        double sum = 0;
+        for (int c : px) sum += (0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) + 0.0722 * (c & 255)) / 255.0;
+        return (float) (sum / px.length);
+    }
+
     static Bitmap blur(Bitmap small, float amount) {
         int w = small.getWidth(), h = small.getHeight();
         int sw = Math.max(1, w / 4), sh = Math.max(1, h / 4);
@@ -209,4 +244,46 @@ final class Ui {
     }
 
     private static int clamp255(float v) { return v < 0 ? 0 : v > 255 ? 255 : (int) v; }
+
+    /**
+     * A rectangle with Apple's continuous ("squircle") corners, as on iOS cards: the curve eases into
+     * the straight edge instead of meeting it at a hard tangent. The control points are the ones iOS
+     * uses for its rounded rectangles; the radius is capped so the corners don't overlap.
+     */
+    static void continuousRect(android.graphics.Path p, float l, float t, float r, float b, float radius) {
+        p.reset();
+        float k = 1.52866483f;
+        float rad = Math.max(0f, Math.min(radius, Math.min(r - l, b - t) / (2 * k)));
+        // The top-right corner as (along, across) multiples of the radius; turned for the others.
+        float[][] c = {
+                {-1.08849323f, 0f}, {-0.86840689f, 0f}, {-0.66993427f, 0.06549600f},
+                {-0.63149399f, 0.07491100f},
+                {-0.37282392f, 0.16905899f}, {-0.16905899f, 0.37282392f}, {-0.07491100f, 0.63149399f},
+                {-0.06549600f, 0.66993427f},
+                {0f, 0.86840689f}, {0f, 1.08849323f}, {0f, k},
+        };
+        p.moveTo(l + k * rad, t);
+        for (int corner = 0; corner < 4; corner++) {
+            float[] start = point(corner, -k, 0f, l, t, r, b, rad);
+            p.lineTo(start[0], start[1]);
+            float[][] q = new float[c.length][];
+            for (int j = 0; j < c.length; j++) q[j] = point(corner, c[j][0], c[j][1], l, t, r, b, rad);
+            p.cubicTo(q[0][0], q[0][1], q[1][0], q[1][1], q[2][0], q[2][1]);
+            p.lineTo(q[3][0], q[3][1]);
+            p.cubicTo(q[4][0], q[4][1], q[5][0], q[5][1], q[6][0], q[6][1]);
+            p.lineTo(q[7][0], q[7][1]);
+            p.cubicTo(q[8][0], q[8][1], q[9][0], q[9][1], q[10][0], q[10][1]);
+        }
+        p.close();
+    }
+
+    /** A point of the top-right corner's curve, turned to corner 0 top-right, 1 bottom-right, 2 bottom-left, 3 top-left. */
+    private static float[] point(int corner, float a, float b2, float l, float t, float r, float b, float rad) {
+        switch (corner) {
+            case 0: return new float[]{r + a * rad, t + b2 * rad};
+            case 1: return new float[]{r - b2 * rad, b + a * rad};
+            case 2: return new float[]{l - a * rad, b - b2 * rad};
+            default: return new float[]{l + b2 * rad, t - a * rad};
+        }
+    }
 }

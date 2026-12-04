@@ -25,6 +25,9 @@ class BlurView extends FrameLayout {
     private final int[] loc = new int[2];
     private float darken = 0.28f;
     private final Path round = new Path();
+    /** Clear Liquid Glass with continuous corners (see lightGlass). */
+    private boolean light;
+    private final Path shape = new Path();
 
     BlurView(Context c, float radius) {
         super(c);
@@ -33,7 +36,13 @@ class BlurView extends FrameLayout {
         if (radius > 0) {
             setOutlineProvider(new ViewOutlineProvider() {
                 @Override public void getOutline(View v, Outline o) {
-                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), BlurView.this.radius);
+                    // Clipping to a path needs Android 13; before it, a plain round corner.
+                    if (light && android.os.Build.VERSION.SDK_INT >= 33) {
+                        Ui.continuousRect(shape, 0, 0, v.getWidth(), v.getHeight(), BlurView.this.radius);
+                        o.setPath(shape);
+                    } else {
+                        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), BlurView.this.radius);
+                    }
                 }
             });
             setClipToOutline(true);
@@ -49,6 +58,19 @@ class BlurView extends FrameLayout {
         setClipToOutline(false);
         setClipChildren(false);
         setClipToPadding(false);
+    }
+
+    /**
+     * Liquid Glass on its clear side: what's behind shows through, only softly blurred, with the
+     * faintest veil (a lift over bright backgrounds, a dim over dark ones, so text holds) inside
+     * continuous corners. No rim.
+     */
+    void lightGlass(boolean overBright) {
+        light = true;
+        image.setAlpha(255);
+        tint.setColor(overBright ? 0x1FFFFFFF : 0x29000000);
+        invalidateOutline();
+        invalidate();
     }
 
     void setBackdrop(Bitmap b) {
@@ -76,6 +98,7 @@ class BlurView extends FrameLayout {
 
     /** 0 = light blur, 1 = heavy. Heavier blur gets a touch more tint so text stays easy to read. */
     void setAmount(float a) {
+        if (light) return;
         tint.setColor(((int) ((darken + 0.08f * a) * 255)) << 24);
         invalidate();
     }
@@ -96,6 +119,13 @@ class BlurView extends FrameLayout {
             float sx = getScaleX() == 0 ? 1 : 1 / getScaleX(), sy = getScaleY() == 0 ? 1 : 1 / getScaleY();
             dst.set(-loc[0] * sx, -loc[1] * sy, (root.getWidth() - loc[0]) * sx, (root.getHeight() - loc[1]) * sy);
             c.drawBitmap(backdrop, null, dst, image);
+        }
+        if (light) {
+            Ui.continuousRect(shape, 0, 0, getWidth(), getHeight(), radius);
+            c.drawPath(shape, tint);
+            c.restoreToCount(save);
+
+            return;
         }
         c.drawRoundRect(box, radius, radius, tint);
         c.restoreToCount(save);

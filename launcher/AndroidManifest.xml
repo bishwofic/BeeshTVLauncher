@@ -4,7 +4,7 @@
     android:versionCode="15"
     android:versionName="3.4">
 
-    <!-- Wallpapers from wallhaven.cc and weather from open-meteo.com. -->
+    <!-- Weather from open-meteo.com, and updates from GitHub. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Wi-Fi panel: network name, signal and nearby networks (Android ties these to location). -->

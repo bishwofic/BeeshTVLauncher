@@ -33,6 +33,8 @@ import android.graphics.PorterDuffXfermode;
 import android.graphics.Shader;
 import android.location.LocationManager;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.tv.TvContract;
@@ -130,7 +132,6 @@ public class MainActivity extends Activity {
     }
 
     private Prefs prefs;
-    private Wallpapers walls;
     private Weather weather;
     private Here here;
     private Updater updater;
@@ -139,20 +140,17 @@ public class MainActivity extends Activity {
 
     private FrameLayout root;
     private ImageView wallBack, wallFront;
-    private Bitmap wallBlur;
-    private long wallShownAt;
     private String wallKey;
-    private int wallSlot = -1;
-    private boolean firstWallpaper = true;
+    /** The wallpaper blurred, once per photo, for the frosted glass (pills, panels' fallback, name). */
+    private Bitmap wallBlur;
     private final List<BlurView> blurs = new ArrayList<>();
-    /** Section backgrounds on Home; rebuilt with Home, so kept apart from the fixed blurs. */
-    private final List<BlurView> sectionGlass = new ArrayList<>();
+    private boolean firstWallpaper = true;
 
     // Menu bar
     private FrameLayout topBar;
     private final List<View> topItems = new ArrayList<>();
     private TextView homeTab, appsTab, updateTab, clock, date, ram, localWeather;
-    private ImageView localIcon, wifiBtn, btBtn, inputsBtn, settingsBtn;
+    private ImageView localIcon, powerBtn, wifiBtn, btBtn, inputsBtn, settingsBtn;
     private BadgeView bellBtn;
     private ClockItem worldClock;
     private View worldRule;
@@ -184,7 +182,6 @@ public class MainActivity extends Activity {
     private int packageSeq;
     private boolean firstShow = true, longPressed;
 
-    private final Runnable rotate = () -> { showWallpaper(walls.next()); scheduleRotation(); };
     private final Runnable ramTick = new Runnable() {
         @Override public void run() { updateRam(); handler.postDelayed(this, 5000); }
     };
@@ -212,7 +209,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = new Prefs(this);
-        walls = new Wallpapers(this, prefs);
         weather = new Weather(prefs.raw());
         here = new Here(this, prefs.raw());
         updater = new Updater(this, prefs.raw());
@@ -272,17 +268,7 @@ public class MainActivity extends Activity {
             handler.postDelayed(() -> { if (panel == null) openSetup(); }, 900);
         }
         if (firstShow) { firstShow = false; playEntrance(); }
-        long interval = prefs.wallMinutes() * 60_000L;
-        if (!prefs.wallShuffle()) {
-            // Shuffle off: the photo it was turned off on, from a restart too.
-            if (wallKey == null) {
-                String pin = prefs.wallPinned();
-                if (pin != null && Wallpapers.exists(this, pin)) showWallpaper(pin); else rotate.run();
-            }
-        } else if (wallKey == null || wallSlot != Wallpapers.slotNow()
-                || SystemClock.elapsedRealtime() - wallShownAt >= interval) rotate.run();
-        else scheduleRotation();
-        if (prefs.wallShuffle()) walls.refreshIfDue(false, () -> { if (wallKey == null || wallKey.startsWith("asset:")) rotate.run(); });
+        if (wallKey == null) showChosenWallpaper();
         here.refreshIfDue(() -> { applyClocks(); refreshWeather(true); });
         refreshWeather(false);
         updater.check(false);
@@ -294,7 +280,6 @@ public class MainActivity extends Activity {
         // A small picture of Home as you leave it, for BEESH Browser's frosted background.
         ShareProvider.rememberScreen(this, root);
         super.onPause();
-        handler.removeCallbacks(rotate);
         handler.removeCallbacks(ramTick);
         unregisterReceiver(tick);
     }
@@ -396,13 +381,15 @@ public class MainActivity extends Activity {
         ram.setLetterSpacing(-0.01f);
         ram.setCompoundDrawables(Ui.icon(this, R.drawable.ic_memory, Ui.TEXT_2, 14), null, null, null);
         ram.setCompoundDrawablePadding(dp(5));
+        // Standby, Restart and Shut down.
+        powerBtn = iconButton(R.drawable.ic_power, v -> openPanel("power", powerBtn, 300, this::fillPower));
         wifiBtn = iconButton(R.drawable.ic_wifi_3, v -> openWifi());
         btBtn = iconButton(R.drawable.ic_bluetooth, v -> openBluetooth());
         inputsBtn = iconButton(R.drawable.ic_input, v -> openInputs());
         bellBtn = new BadgeView(this);
         styleIconButton(bellBtn, R.drawable.ic_bell, v -> openNotifications());
         settingsBtn = iconButton(R.drawable.ic_settings, v -> openSettings());
-        for (View v : new View[]{wifiBtn, btBtn, inputsBtn, bellBtn, settingsBtn}) status.addView(v, llp(dp(34), dp(34), dp(2), 0, 0, 0));
+        for (View v : new View[]{powerBtn, wifiBtn, btBtn, inputsBtn, bellBtn, settingsBtn}) status.addView(v, llp(dp(34), dp(34), dp(2), 0, 0, 0));
         statusCol.addView(status, new LinearLayout.LayoutParams(-2, -2));
         statusCol.addView(ram, llp(-2, -2, 0, dp(4), dp(8), 0));
 
@@ -412,7 +399,7 @@ public class MainActivity extends Activity {
         right.addView(rule(), llp(dp(1), dp(36), dp(16), 0, dp(18), 0));
         right.addView(buildMainClock());
         topBar.addView(right, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL));
-        for (View v : new View[]{homeTab, appsTab, updateTab, wifiBtn, btBtn, inputsBtn, bellBtn, settingsBtn}) topItems.add(v);
+        for (View v : new View[]{homeTab, appsTab, updateTab, powerBtn, wifiBtn, btBtn, inputsBtn, bellBtn, settingsBtn}) topItems.add(v);
         return topBar;
     }
 
@@ -542,6 +529,36 @@ public class MainActivity extends Activity {
         if (updater.state() == Updater.State.READY) updater.install(); else updater.download();
     }
 
+    private void fillPower(Panel p) {
+        p.header("Power", null);
+        p.row(R.drawable.ic_standby, "Standby", null, 0, () -> shellAction("input keyevent KEYCODE_SLEEP"));
+        p.row(R.drawable.ic_restart, "Restart", null, 0, () -> shellAction("svc power reboot"));
+        p.row(R.drawable.ic_power, "Shut down", null, 0, () -> shellAction("svc power shutdown"));
+    }
+
+    /**
+     * Runs a shell command through the TV's own network debugging (see Adb): Android only lets the
+     * system switch Wi-Fi and Bluetooth, sleep or restart the TV, but the shell may. The first time,
+     * the TV asks to allow BeeshTV. Then calls done (on the main thread), if given.
+     */
+    private void shellAction(String command) {
+        closePanel(false);
+        runShell(command, null);
+    }
+
+    private void runShell(String command, Runnable done) {
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            boolean ok = Adb.shell(app, command) != null;
+            handler.post(() -> {
+                if (!ok) Toast.makeText(app, "network debugging is off".equals(Adb.error)
+                        ? "Turn on Network debugging in Developer options to use this"
+                        : "The TV didn't allow it (" + Adb.error + ")", Toast.LENGTH_LONG).show();
+                if (done != null) done.run();
+            });
+        }).start();
+    }
+
     private ImageView iconButton(int icon, View.OnClickListener click) {
         ImageView b = new ImageView(this);
         styleIconButton(b, icon, click);
@@ -575,8 +592,6 @@ public class MainActivity extends Activity {
         homeScroll.setClipToPadding(false);
         homeScroll.setClipChildren(false);
         homeScroll.setPadding(dp(EDGE + INSET), dp(BAR_H), dp(EDGE + INSET), dp(56));
-        // The section glass shows the photo behind it, so it has to follow the scroll.
-        homeScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> { for (BlurView g : sectionGlass) g.invalidate(); });
         // Rows scrolled up under the menu bar fade out instead of stopping at a hard edge.
         ((HomeScrollView) homeScroll).fadeUnder(dp(100), dp(176));
         ((HomeScrollView) homeScroll).photo = () -> wallFront;
@@ -666,7 +681,6 @@ public class MainActivity extends Activity {
             v.setAmount(0f);
             v.setBackdrop(wallBlur);
         }
-        for (BlurView v : sectionGlass) v.setBackdrop(wallBlur);
         if (nameTip != null) nameTip.setBackdrop(wallBlur);
     }
 
@@ -778,7 +792,6 @@ public class MainActivity extends Activity {
         homeList.removeAllViews();
         sections.clear();
         cardPos.clear();
-        sectionGlass.clear();
         look = prefs.layout();
         size = prefs.iconSize();
         homeList.addView(new View(this), new LinearLayout.LayoutParams(1, dp(CONTENT_TOP - BAR_H)));
@@ -793,28 +806,15 @@ public class MainActivity extends Activity {
         sections.add(s);
         if (items.isEmpty()) return;
         homeList.addView(sectionHeader(icon, title), llp(-2, -2, -dp(INSET), top, 0, dp(14)));
-        // One block behind the section's tiles. It reaches out by its padding, so tiles stay aligned
-        // under the header whether the block is shown or not.
+        // The section's tiles, straight on the photo. The padding gives a grown tile room; the block
+        // reaches out by it, so tiles stay aligned under the header.
         int pad = dp(WRAP_PAD);
         LinearLayout block = new LinearLayout(this);
         block.setOrientation(LinearLayout.VERTICAL);
         block.setClipChildren(false);
         block.setClipToPadding(false);
         block.setPadding(pad, pad, pad, pad);
-        if (prefs.sectionWrap()) {
-            // Frosted glass: the blurred photo behind the section, like the Apps page.
-            BlurView glass = new BlurView(this, dp(look == Prefs.PILLS ? 28 : 12) + pad);
-            glass.letChildrenOut();
-            glass.setDarken(0.06f);
-            glass.setAmount(0f);
-            glass.setBackdropAlpha(Prefs.BLUR_ALPHA[prefs.blurLevel()]);
-            glass.setBackdrop(wallBlur);
-            sectionGlass.add(glass);
-            glass.addView(block, new FrameLayout.LayoutParams(-1, -2));
-            homeList.addView(glass, llp(-1, -2, -pad, -pad, -pad, -pad));
-        } else {
-            homeList.addView(block, llp(-1, -2, -pad, -pad, -pad, -pad));
-        }
+        homeList.addView(block, llp(-1, -2, -pad, -pad, -pad, -pad));
         for (int i = 0; i < items.size(); i++) {
             View card = tileFor(items.get(i), kind, i);
             s.cards.add(card);
@@ -852,38 +852,49 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * A capsule: the app's round icon and its name on light frosted glass, a gentle blur of the photo
-     * under a faint white, so bright spots behind the name soften. Focus turns it white.
+     * A capsule of frosted glass: the wallpaper, blurred once when it's shown, lined up with the screen
+     * under a faint white, with a thin edge. Its left end is a lighter part of the same capsule, the
+     * same height and with the same rounded end, wrapping the app's icon; the name follows. Focus
+     * turns the capsule white.
      */
-    final class Pill extends BlurView {
-        final GradientDrawable bg = new GradientDrawable();
+    final class Pill extends FrameLayout {
+        final GradientDrawable bg = new GradientDrawable(), cap = new GradientDrawable();
         final LinearLayout row = new LinearLayout(MainActivity.this);
+        final FrameLayout end = new FrameLayout(MainActivity.this);
         final ImageView icon = new ImageView(MainActivity.this);
         final TextView name;
         final boolean tint;
+        private final Paint frost = new Paint(Paint.FILTER_BITMAP_FLAG), white = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path shape = new Path();
+        private final RectF box = new RectF(), dst = new RectF();
+        private final int[] at = new int[2];
+        private final float radius;
 
         Pill(Drawable d, boolean tint, String label) {
-            super(MainActivity.this, dp(PILL_H[size] / 2f));
+            super(MainActivity.this);
             this.tint = tint;
-            int h = PILL_H[size], s = h - 16;
-            setTint(0x2EFFFFFF);
-            setBackdropAlpha(150);
-            setBackdrop(wallBlur);
-            sectionGlass.add(this);
+            setWillNotDraw(false);
+            int h = PILL_H[size], inner = Math.round(h * 0.6f);
+            radius = dp(h / 2f);
+            // The original frost: the blurred photo over most of the real one, then a faint white.
+            frost.setAlpha(150);
+            white.setColor(0x2EFFFFFF);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(8), 0, dp(18), 0);
-            bg.setCornerRadius(dp(h / 2f));
+            row.setPadding(0, 0, dp(14), 0);
+            bg.setCornerRadius(radius);
             row.setBackground(bg);
+            cap.setCornerRadius(radius);
+            end.setBackground(cap);
             icon.setImageDrawable(d);
-            if (tint) {
-                int p = dp(s / 5f);
-                icon.setPadding(p, p, p, p);
-            } else {
-                icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            if (!tint) {
+                // An app icon is a square picture: softened to a rounded square.
                 icon.setClipToOutline(true);
-                icon.setOutlineProvider(oval());
+                icon.setOutlineProvider(roundOutline(inner * 0.24f));
             }
-            row.addView(icon, llp(dp(s), dp(s), 0, 0, dp(12), 0));
+            end.addView(icon, new FrameLayout.LayoutParams(dp(inner), dp(inner), Gravity.CENTER));
+            // Full height, a little wider than tall, so its far end curves like the capsule's.
+            row.addView(end, llp(dp(h + 6), -1, 0, 0, dp(10), 0));
             name = Ui.text(MainActivity.this, 12 + size, 600, Ui.TEXT);
             name.setText(label);
             name.setEllipsize(TextUtils.TruncateAt.END);
@@ -892,10 +903,30 @@ public class MainActivity extends Activity {
             paint(false);
         }
 
+        @Override
+        protected void onDraw(Canvas c) {
+            Bitmap b = wallBlur;
+            if (b == null || b.isRecycled()) return;
+            box.set(0, 0, getWidth(), getHeight());
+            shape.reset();
+            shape.addRoundRect(box, radius, radius, Path.Direction.CW);
+            int save = c.save();
+            c.clipPath(shape);
+            getLocationInWindow(at);
+            View root = getRootView();
+            // Undo the pill's own zoom (focus grows it) so the photo stays lined up with the screen.
+            float sx = getScaleX() == 0 ? 1 : 1 / getScaleX(), sy = getScaleY() == 0 ? 1 : 1 / getScaleY();
+            dst.set(-at[0] * sx, -at[1] * sy, (root.getWidth() - at[0]) * sx, (root.getHeight() - at[1]) * sy);
+            c.drawBitmap(b, null, dst, frost);
+            c.drawRect(box, white);
+            c.restoreToCount(save);
+        }
+
         void paint(boolean on) {
-            // A faint edge keeps the capsule's shape on dark photos; focus fills it white.
             bg.setColor(on ? 0xF2FFFFFF : Color.TRANSPARENT);
+            // A faint edge keeps the capsule's shape on dark photos.
             bg.setStroke(on ? 0 : Math.max(1, dp(0.75f)), 0x33FFFFFF);
+            cap.setColor(on ? 0x14000000 : 0x40FFFFFF);
             name.setTextColor(on ? 0xFF111111 : Ui.TEXT);
             // A soft shadow so a white name still reads where the photo behind it is white too.
             name.setShadowLayer(on ? 0 : dp(6), 0, on ? 0 : dp(1), 0x99000000);
@@ -999,49 +1030,8 @@ public class MainActivity extends Activity {
                 nameTip.getTop() + nameTip.getMeasuredHeight());
         nameTip.requestLayout();
         placeName();
-        // Its glass: what's behind it now, so it never shows the plain photo first; again once the tiles
-        // have finished growing and sliding, in case they moved under it.
-        frostName.run();
-        handler.removeCallbacks(frostName);
-        handler.postDelayed(frostName, 340);
         nameTip.animate().alpha(1f).setDuration(160).start();
     }
-
-    /**
-     * What's behind the pill (the tile above, the photo), frosted: a half-size picture of that patch of
-     * screen, without the pill, lightly blurred so shapes and colours still read through it. Only the
-     * patch is drawn, so it's quick enough for every step of a held D-pad.
-     */
-    private final Runnable frostName = () -> {
-        if (named == null || panel != null || nameTip == null || root.getWidth() == 0) return;
-        int[] at = new int[2];
-        nameTip.getLocationInWindow(at);
-        frostX = at[0];
-        frostY = at[1];
-        // Room around it for the blur to draw from, and above for it to rise into as the tile grows.
-        int pad = dp(12), rise = dp(20), x = at[0] - pad, y = at[1] - pad - rise;
-        int w = nameTip.getWidth() + 2 * pad, h = nameTip.getHeight() + 2 * pad + rise;
-        if (w <= 2 * pad || h <= 2 * pad) return;
-        Bitmap shot = Bitmap.createBitmap(Math.max(1, w / 2), Math.max(1, h / 2), Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(shot);
-        c.scale(0.5f, 0.5f);
-        c.translate(-x, -y);
-        nameTip.setVisibility(View.INVISIBLE);
-        root.draw(c);
-        nameTip.setVisibility(View.VISIBLE);
-        Ui.frost(shot, Math.max(1, dp(3)));
-        nameTip.setBehind(shot, new android.graphics.RectF(x, y, x + w, y + h));
-    };
-
-    /** Where the pill was (window pixels) when the picture behind it was taken. */
-    private int frostX, frostY;
-    private boolean refrostQueued;
-
-    /**
-     * The pill moved off the picture behind it (its tile sliding back into place, Home scrolling): take
-     * a new one on the next frame, so no part of it shows plain tint. Only while it's moving.
-     */
-    private final Runnable refrost = () -> { refrostQueued = false; frostName.run(); };
 
     /** Centred just above the tile as it looks this frame: grown, slid aside, scrolled. */
     private void placeName() {
@@ -1057,13 +1047,6 @@ public class MainActivity extends Activity {
         if (nameTip.getTranslationX() == x && nameTip.getTranslationY() == y) return;
         nameTip.setTranslationX(x);
         nameTip.setTranslationY(y);
-        // The glass shows the photo behind wherever it now is.
-        nameTip.invalidate();
-        float sx = box[0] + x, sy = box[1] + y;
-        if (!refrostQueued && (Math.abs(sx - frostX) > dp(4) || Math.abs(sy - frostY) > dp(4))) {
-            refrostQueued = true;
-            handler.post(refrost);
-        }
     }
 
     /** How dark the other tiles of the focused one's section go: a black veil at this alpha (of 255). */
@@ -1086,6 +1069,8 @@ public class MainActivity extends Activity {
      * between tiles stutter with a whole section dimmed.
      */
     private void veil(View c, boolean on) {
+        // Pills have no box of their own to darken; a veil would show as a dark rectangle.
+        if (look == Prefs.PILLS) return;
         Drawable fg = c.getForeground();
         android.graphics.drawable.ColorDrawable v;
         if (fg instanceof android.graphics.drawable.ColorDrawable) v = (android.graphics.drawable.ColorDrawable) fg;
@@ -1494,7 +1479,13 @@ public class MainActivity extends Activity {
             return true;
         }
         if (panel != null) {
-            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                // One level at a time: a Settings page goes back to Settings, Settings closes.
+                if (e.getAction() == KeyEvent.ACTION_UP) {
+                    if (panel.back != null) panel.back.run(); else closePanel(true);
+                }
+                return true;
+            }
             panel.key(e);
             return true;
         }
@@ -1605,6 +1596,24 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- panels
 
     /** A blur panel listing rows. The selection is drawn by the panel, not by view focus. */
+    /**
+     * Text on the panels' clear glass, in three strengths plus the selection: dark where what's behind
+     * is bright, white (with a faint shadow) where it's dark, so it reads either way.
+     */
+    private int ink = Ui.TEXT, ink2 = Ui.TEXT_2, ink3 = Ui.TEXT_3, inkFocus = Ui.FOCUS;
+    private boolean inkLight = true;
+
+    private void setInk(boolean overBright) {
+        inkLight = !overBright;
+        ink = overBright ? 0xFF1C1C1E : Ui.TEXT;
+        ink2 = overBright ? 0x99000000 : Ui.TEXT_2;
+        ink3 = overBright ? 0x73000000 : Ui.TEXT_3;
+        inkFocus = overBright ? 0x1F000000 : Ui.FOCUS;
+    }
+
+    /** White text on glass gets the faint shadow; dark text doesn't need one. */
+    private TextView inked(TextView t) { return inkLight ? Ui.onGlass(t) : t; }
+
     final class Panel {
         final BlurView view;
         final ScrollView scroll;
@@ -1616,13 +1625,15 @@ public class MainActivity extends Activity {
         Runnable onClose;
         int sel;
         boolean ignoreNextUp;
+        /** Opened from a button in the menu bar (not a Settings page or a tile). */
+        boolean fromBar;
+        /** Where Back goes from here (a Settings page goes back to Settings); null closes the panel. */
+        Runnable back;
 
         Panel(String kind, View returnFocus) {
             this.kind = kind;
             this.returnFocus = returnFocus;
-            view = new BlurView(MainActivity.this, dp(24));
-            view.setDarken(0.30f);
-            view.setAmount(0f);
+            view = new BlurView(MainActivity.this, dp(28));
             scroll = new HomeScrollView(MainActivity.this);
             scroll.setVerticalScrollBarEnabled(false);
             scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -1645,11 +1656,11 @@ public class MainActivity extends Activity {
             LinearLayout h = new LinearLayout(MainActivity.this);
             h.setGravity(Gravity.CENTER_VERTICAL);
             h.setPadding(dp(12), dp(8), dp(12), dp(8));
-            TextView t = Ui.onGlass(Ui.text(MainActivity.this, 17, 600, Ui.TEXT));
+            TextView t = inked(Ui.text(MainActivity.this, 17, 600, ink));
             t.setText(title);
             h.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             if (status != null) {
-                TextView s = Ui.onGlass(Ui.text(MainActivity.this, 13, 500, Ui.TEXT_2));
+                TextView s = inked(Ui.text(MainActivity.this, 13, 500, ink2));
                 s.setText(status);
                 h.addView(s);
             }
@@ -1657,7 +1668,7 @@ public class MainActivity extends Activity {
         }
 
         void section(String title) {
-            TextView t = Ui.onGlass(Ui.caps(Ui.text(MainActivity.this, 11, 700, Ui.TEXT_3), 0.1f));
+            TextView t = inked(Ui.caps(Ui.text(MainActivity.this, 11, 700, ink3), 0.1f));
             t.setText(title);
             list.addView(t, llp(-2, -2, dp(12), dp(14), 0, dp(4)));
         }
@@ -1667,7 +1678,7 @@ public class MainActivity extends Activity {
         }
 
         void note(String text) {
-            TextView t = Ui.onGlass(Ui.text(MainActivity.this, 13, 500, Ui.TEXT_2));
+            TextView t = inked(Ui.text(MainActivity.this, 13, 500, ink2));
             t.setSingleLine(false);
             t.setLineSpacing(dp(3), 1f);
             t.setText(text);
@@ -1697,14 +1708,24 @@ public class MainActivity extends Activity {
             r.click = () -> r.change.accept(1);
         }
 
+        /** An on/off switch, flipped with OK only; Left and Right leave it alone. */
         void toggle(String label, Supplier<Boolean> on, Consumer<Boolean> set) {
-            value(label, () -> on.get() ? "On" : "Off", d -> set.accept(!on.get()));
+            Row r = row(0, label, null, 0, null);
+            Switch sw = new Switch(on.get());
+            r.view.addView(sw, llp(dp(38), dp(22), dp(12), 0, 0, 0));
+            r.click = () -> {
+                boolean want = !sw.on;
+                sw.set(want);
+                set.accept(want);
+            };
         }
 
+        /** -1 selects nothing: a menu-bar panel opens that way, with the bar's button still the one in use. */
         void select(int i) {
             if (items.isEmpty()) return;
-            sel = Math.max(0, Math.min(i, items.size() - 1));
+            sel = Math.max(fromBar ? -1 : 0, Math.min(i, items.size() - 1));
             for (int k = 0; k < items.size(); k++) items.get(k).paint(k == sel);
+            if (sel < 0) { glide(scroll, 0, 0); return; }
             View v = items.get(sel).view;
             int y = scroll.getScrollY(), h = scroll.getHeight();
             if (h > 0) {
@@ -1719,6 +1740,8 @@ public class MainActivity extends Activity {
                 // Act on release, so the press that opened the panel (hold OK) doesn't pick a row.
                 if (e.getAction() == KeyEvent.ACTION_UP) {
                     if (ignoreNextUp) { ignoreNextUp = false; return; }
+                    // Nothing chosen yet: OK on the bar's button again closes its panel, as a menu does.
+                    if (sel < 0) { closePanel(true); return; }
                     Row r = items.isEmpty() ? null : items.get(sel);
                     if (r != null && r.click != null) r.click.run();
                 }
@@ -1731,10 +1754,43 @@ public class MainActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_DOWN: select(sel + 1); break;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    Row r = items.isEmpty() ? null : items.get(sel);
-                    if (r != null && r.change != null) r.change.accept(code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                    int dir = code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1;
+                    Row r = items.isEmpty() || sel < 0 ? null : items.get(sel);
+                    if (r != null && r.change != null) { r.change.accept(dir); break; }
+                    // A menu-bar panel: sideways goes on to the next item in the bar, as on a Mac.
+                    int at = topItems.indexOf(returnFocus);
+                    if (at >= 0) { closePanel(false); focusTopItem(at, dir); }
                     break;
             }
+        }
+    }
+
+    /** A small on/off switch: green with the knob right when on, grey with it left when off. */
+    final class Switch extends View {
+        boolean on;
+        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG), knob = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF box = new RectF();
+
+        Switch(boolean on) {
+            super(MainActivity.this);
+            this.on = on;
+            knob.setColor(Color.WHITE);
+            knob.setShadowLayer(dp(1.5f), 0, dp(0.5f), 0x40000000);
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
+        }
+
+        void set(boolean v) {
+            on = v;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), r = h / 2f, pad = dp(2);
+            track.setColor(on ? 0xFF34C759 : inkLight ? 0x59FFFFFF : 0x33000000);
+            box.set(0, 0, w, h);
+            c.drawRoundRect(box, r, r, track);
+            float cx = on ? w - r : r;
+            c.drawCircle(cx, r, r - pad, knob);
         }
     }
 
@@ -1754,25 +1810,25 @@ public class MainActivity extends Activity {
             if (icon != null) {
                 ImageView lead = new ImageView(MainActivity.this);
                 lead.setImageDrawable(icon);
-                if (tint) lead.setImageTintList(ColorStateList.valueOf(Ui.TEXT));
+                if (tint) lead.setImageTintList(ColorStateList.valueOf(ink));
                 else { lead.setClipToOutline(true); lead.setOutlineProvider(roundOutline(8)); }
                 int s = subText == null ? 18 : 32;
                 view.addView(lead, llp(dp(s), dp(s), 0, 0, dp(12), 0));
             }
             LinearLayout words = new LinearLayout(MainActivity.this);
             words.setOrientation(LinearLayout.VERTICAL);
-            label = Ui.onGlass(Ui.text(MainActivity.this, 14, 500, Ui.TEXT));
+            label = inked(Ui.text(MainActivity.this, 14, 500, ink));
             label.setText(text);
             label.setEllipsize(TextUtils.TruncateAt.END);
             words.addView(label);
-            sub = subText == null ? null : Ui.onGlass(Ui.text(MainActivity.this, 12, 400, Ui.TEXT_2));
+            sub = subText == null ? null : inked(Ui.text(MainActivity.this, 12, 400, ink2));
             if (sub != null) {
                 sub.setText(subText);
                 sub.setEllipsize(TextUtils.TruncateAt.END);
                 words.addView(sub, llp(-2, -2, 0, dp(4), 0, 0));
             }
             view.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
-            value = Ui.onGlass(Ui.text(MainActivity.this, 13, 500, Ui.TEXT_2));
+            value = inked(Ui.text(MainActivity.this, 13, 500, ink2));
             if (val != null) {
                 value.setText(val);
                 view.addView(value, llp(-2, -2, dp(12), 0, 0, 0));
@@ -1780,13 +1836,13 @@ public class MainActivity extends Activity {
             if (trailIcon != 0) {
                 ImageView trail = new ImageView(MainActivity.this);
                 trail.setImageResource(trailIcon);
-                trail.setImageTintList(ColorStateList.valueOf(Ui.TEXT_2));
+                trail.setImageTintList(ColorStateList.valueOf(ink2));
                 view.addView(trail, llp(dp(16), dp(16), dp(10), 0, 0, 0));
             }
         }
 
         void paint(boolean selected) {
-            bg.setColor(selected ? Ui.FOCUS : Color.TRANSPARENT);
+            bg.setColor(selected ? inkFocus : Color.TRANSPARENT);
         }
     }
 
@@ -1796,10 +1852,18 @@ public class MainActivity extends Activity {
      */
     private Panel openPanel(String kind, View anchor, int widthDp, Consumer<Panel> fill) {
         View returnFocus = panel != null ? panel.returnFocus : getCurrentFocus();
-        if (panel != null) closePanel(false);
+        if (panel != null) {
+            // Going from one panel to the next (a Settings page, say): the old one goes at once, so the
+            // picture behind the new glass doesn't catch it fading out and show its rows through.
+            View old = panel.view;
+            closePanel(false);
+            old.animate().cancel();
+            root.removeView(old);
+        }
         Panel p = new Panel(kind, returnFocus);
         p.fill = fill;
-        p.view.setBackdrop(Ui.blur(snapshot(), 0f));
+        p.fromBar = anchor != null && topItems.contains(anchor) && topItems.contains(returnFocus);
+        Bitmap shot = snapshot(4);
         int w = dp(widthDp), screenW = root.getWidth(), screenH = root.getHeight();
         FrameLayout.LayoutParams lp;
         if (anchor == null) {
@@ -1821,11 +1885,20 @@ public class MainActivity extends Activity {
         }
         root.addView(p.view, lp);
         panel = p;
+        // How bright it is behind where the panel sits decides the glass's veil and the text colour.
+        float sx = shot.getWidth() / (float) Math.max(1, screenW), sy = shot.getHeight() / (float) Math.max(1, screenH);
+        int ph = Math.min(screenH - lp.topMargin, dp(360));
+        boolean bright = Ui.brightness(shot, Math.round(lp.leftMargin * sx), Math.round(lp.topMargin * sy),
+                Math.round(w * sx), Math.round(ph * sy)) > 0.55f;
+        setInk(bright);
+        p.view.lightGlass(bright);
+        p.view.setBackdrop(Ui.clearBlur(shot));
         fill.accept(p);
-        p.select(0);
+        p.select(p.fromBar ? -1 : 0);
+        // A fade only: sliding it in as a frozen layer drew the glass where the panel started and then
+        // jumped it to where it ended up.
         p.view.setAlpha(0f);
-        p.view.setTranslationY(-dp(8));
-        p.view.animate().alpha(1f).translationY(0).setInterpolator(Ui.EASE).setDuration(240).withLayer().start();
+        p.view.animate().alpha(1f).setInterpolator(Ui.EASE).setDuration(200).start();
         return p;
     }
 
@@ -1834,7 +1907,7 @@ public class MainActivity extends Activity {
         if (p == null) return;
         panel = null;
         if (p.onClose != null) p.onClose.run();
-        p.view.animate().alpha(0f).translationY(-dp(4)).setInterpolator(Ui.EASE).setDuration(160).withLayer()
+        p.view.animate().alpha(0f).setInterpolator(Ui.EASE).setDuration(160)
                 .withEndAction(() -> root.removeView(p.view)).start();
         if (restoreFocus && p.returnFocus != null && p.returnFocus.isAttachedToWindow()) p.returnFocus.requestFocus();
         else if (restoreFocus) focusContent();
@@ -1865,8 +1938,11 @@ public class MainActivity extends Activity {
     }
 
     /** A 1/8-scale picture of the screen, for the panel's blur. */
-    private Bitmap snapshot() {
-        int w = Math.max(1, root.getWidth() / 8), h = Math.max(1, root.getHeight() / 8);
+    private Bitmap snapshot() { return snapshot(8); }
+
+    /** A picture of the screen at 1/scale of its size. */
+    private Bitmap snapshot(int scale) {
+        int w = Math.max(1, root.getWidth() / scale), h = Math.max(1, root.getHeight() / scale);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         c.scale(w / (float) root.getWidth(), h / (float) root.getHeight());
@@ -1892,6 +1968,8 @@ public class MainActivity extends Activity {
     private void fillWifi(Panel p, WifiManager wm) {
         Runnable settings = () -> { closePanel(false); launch(new Intent(Settings.ACTION_WIFI_SETTINGS)); };
         p.header("Wi-Fi", wm.isWifiEnabled() ? "On" : "Off");
+        p.toggle("Wi-Fi", wm::isWifiEnabled, on -> runShell("cmd wifi set-wifi-enabled " + (on ? "enabled" : "disabled"),
+                () -> handler.postDelayed(() -> { if (panel == p) p.refill(); updateWifiIcon(); }, 1500)));
         WifiInfo info = wm.getConnectionInfo();
         String current = info == null || info.getNetworkId() == -1 ? null : ssid(info.getSSID());
         if (current != null) {
@@ -1954,6 +2032,9 @@ public class MainActivity extends Activity {
         BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
         boolean on = bt != null && bt.isEnabled();
         p.header("Bluetooth", bt == null ? "Unavailable" : on ? "On" : "Off");
+        if (bt != null) p.toggle("Bluetooth", bt::isEnabled, want -> runShell("svc bluetooth " + (want ? "enable" : "disable"),
+                () -> handler.postDelayed(() -> { if (panel == p) p.refill(); }, 2000)));
+        if (on) p.note("Off also disconnects a Bluetooth remote; turn it back on with the TV's buttons or Settings.");
         if (!bluetoothAllowed()) {
             p.note("BeeshTV needs permission to see your paired devices.");
             p.row(0, "Allow", null, R.drawable.ic_chevron, this::requestBluetooth);
@@ -1969,7 +2050,7 @@ public class MainActivity extends Activity {
             String name = d.getName() == null ? d.getAddress() : d.getName();
             p.row(deviceIcon(d, name), name, connected(d) ? "Connected" : "Not connected", 0, settings);
         }
-        if (devices.isEmpty()) p.note(on ? "No paired devices" : "Turn Bluetooth on in Settings");
+        if (devices.isEmpty()) p.note(on ? "No paired devices" : "Bluetooth is off");
         p.gap();
         p.row(0, "Pair new device", null, R.drawable.ic_chevron, settings);
     }
@@ -2073,7 +2154,8 @@ public class MainActivity extends Activity {
         p.gap();
         p.row(R.drawable.ic_grid, "Look", Prefs.LAYOUTS[prefs.layout()] + " · " + Prefs.SIZES[prefs.iconSize()],
                 R.drawable.ic_chevron, () -> openPage("look", this::fillLook));
-        p.row(R.drawable.ic_w_sun, "Wallpaper", Prefs.WALL_STYLES[prefs.wallStyle()], R.drawable.ic_chevron,
+        String[] wall = Wallpapers.chosen(this, prefs);
+        p.row(R.drawable.ic_w_sun, "Wallpaper", wall == null ? null : wall[0], R.drawable.ic_chevron,
                 () -> openPage("wallpaper", this::fillWallpaper));
         p.row(R.drawable.ic_w_moon, "World clock", prefs.cityName(0), R.drawable.ic_chevron,
                 () -> openPage("clock", this::fillClock));
@@ -2088,11 +2170,15 @@ public class MainActivity extends Activity {
     }
 
     private void openPage(String kind, Consumer<Panel> fill) {
-        openPanel(kind, settingsBtn, 380, p -> {
+        Panel page = openPanel(kind, settingsBtn, 380, p -> {
             fill.accept(p);
             p.gap();
             p.row(0, "Back to Settings", null, R.drawable.ic_chevron, this::openSettings);
         });
+        page.back = this::openSettings;
+        // A page is a step inside Settings, not the bar's menu: its first row is ready to use.
+        page.fromBar = false;
+        page.select(0);
     }
 
     private void fillLook(Panel p) {
@@ -2113,36 +2199,16 @@ public class MainActivity extends Activity {
             p.value("Spacing down", () -> prefs.tileGapY() + " dp",
                     d -> { prefs.setTileGapY(Prefs.nextOf(Prefs.TILE_GAPS, prefs.tileGapY(), d)); relayout(); });
         }
-        p.toggle("Section background", prefs::sectionWrap, v -> {
-            prefs.setSectionWrap(v);
-            relayout();
-            // The blur level row is only there while the background is on.
-            if (panel != null && "look".equals(panel.kind)) panel.refill();
-        });
-        if (prefs.sectionWrap()) p.value("Background blur", () -> Prefs.BLUR_LEVELS[prefs.blurLevel()],
-                d -> { prefs.setBlurLevel(prefs.blurLevel() + d); relayout(); });
     }
 
     private void fillWallpaper(Panel p) {
         p.header("Wallpaper", null);
-        p.value("Style", () -> Prefs.WALL_STYLES[prefs.wallStyle()], d -> {
-            prefs.setWallStyle(prefs.wallStyle() + d);
-            rotate.run();
-            walls.refreshIfDue(false, rotate::run);
+        p.value("Photo", () -> { String[] w = Wallpapers.chosen(this, prefs); return w == null ? "" : w[0]; }, d -> {
+            int n = Math.max(1, Wallpapers.available(this).size());
+            prefs.setWallpaper(Math.floorMod(prefs.wallpaper() + d, n));
+            showChosenWallpaper();
         });
-        // Off keeps the photo that's on screen now, until it's turned back on (or Next photo picks another).
-        p.toggle("Shuffle photos", prefs::wallShuffle, on -> {
-            prefs.setWallShuffle(on);
-            prefs.setWallPinned(on ? null : wallKey);
-            scheduleRotation();
-            handler.post(p::refill);
-        });
-        if (prefs.wallShuffle()) {
-            p.value("Change every", () -> prefs.wallMinutes() + " min",
-                    d -> { prefs.setWallMinutes(Prefs.nextOf(Prefs.WALL_MINUTES, prefs.wallMinutes(), d)); scheduleRotation(); });
-        }
-        p.row(0, "Next photo", walls.describe(), 0, () -> rotate.run());
-        p.row(0, "Get new photos", null, 0, () -> walls.refreshIfDue(true, rotate::run));
+        p.note("Built into the launcher; it stays until you pick another.");
     }
 
     private void fillClock(Panel p) {
@@ -2504,7 +2570,6 @@ public class MainActivity extends Activity {
         date.setText(new SimpleDateFormat("d MMM, EEE", Locale.getDefault()).format(now));
         String[] c = prefs.city(0);
         if (c != null) worldClock.time.setText(timeText(now, TimeZone.getTimeZone(c[1]), is24, 0.65f));
-        if (wallSlot >= 0 && wallSlot != Wallpapers.slotNow()) rotate.run();
     }
 
     /** "0.9/1.8 GB": memory in use out of what Android can use. */
@@ -2547,51 +2612,41 @@ public class MainActivity extends Activity {
         return v;
     }
 
-    /** Next photo after the interval, or sooner when the time of day changes. */
-    private void scheduleRotation() {
-        handler.removeCallbacks(rotate);
-        if (!prefs.wallShuffle()) return;
-        long interval = prefs.wallMinutes() * 60_000L;
-        long left = wallKey == null ? 0 : interval - (SystemClock.elapsedRealtime() - wallShownAt);
-        left = Math.min(left, Wallpapers.msToNextSlot() + 2000);
-        handler.postDelayed(rotate, Math.max(1000, left));
+    /** The photo chosen under Settings → Wallpaper. */
+    private void showChosenWallpaper() {
+        String[] w = Wallpapers.chosen(this, prefs);
+        if (w != null) showWallpaper(w[1]);
     }
 
-    /** Decode and blur off the main thread, then crossfade the new photo in. */
+    /** Decode off the main thread, then crossfade the new photo in. */
     private void showWallpaper(String key) {
         if (key == null) return;
         wallKey = key;
-        // With shuffle off, a photo chosen here (Next photo) is the one kept.
-        if (!prefs.wallShuffle()) prefs.setWallPinned(key);
         ShareProvider.remember(this, key, null);
-        wallSlot = Wallpapers.slotNow();
-        wallShownAt = SystemClock.elapsedRealtime();
-        if (prefs.wallShuffle()) walls.refreshIfDue(false, () -> { if (wallKey == null || wallKey.startsWith("asset:")) rotate.run(); });
         new Thread(() -> {
-            Bitmap full = Wallpapers.decode(this, key);
+            Bitmap raw = Wallpapers.decode(this, key);
             // A light blur over the whole photo so the tiles and clock sit forward of it.
-            Bitmap bm = full == null ? null : Ui.soften(full);
-            if (full != null && bm != full) full.recycle();
-            Bitmap blurred = null;
-            if (bm != null) {
-                Bitmap small = Bitmap.createScaledBitmap(bm, bm.getWidth() / 4, bm.getHeight() / 4, true);
+            Bitmap full = raw == null ? null : Ui.soften(raw);
+            if (raw != null && full != raw) raw.recycle();
+            Bitmap shown = null, blurred = null;
+            if (full != null) {
+                Bitmap small = Bitmap.createScaledBitmap(full, Math.max(1, full.getWidth() / 4), Math.max(1, full.getHeight() / 4), true);
                 blurred = Ui.blur(small, 0f);
-                small.recycle();
-            }
-            Bitmap b2 = blurred;
-            // The vignette goes into the photo shown on Home; the blurred copy behind the glass stays clear.
-            Bitmap shown = null;
-            if (bm != null) {
+                if (blurred != small) small.recycle();
                 android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-                shown = Vignette.bake(bm, dm.widthPixels, dm.heightPixels);
-                bm.recycle();
+                shown = Vignette.bake(full, dm.widthPixels, dm.heightPixels);
+                if (shown != full) full.recycle();
             }
-            Bitmap b1 = shown;
-            runOnUiThread(() -> crossfade(b1, b2));
+            Bitmap b = shown, bb = blurred;
+            runOnUiThread(() -> { wallBlur = bb; applyBlur(); repaintPills(); crossfade(b); });
         }).start();
     }
 
-    private void crossfade(Bitmap bm, Bitmap blurred) {
+    private void repaintPills() {
+        for (Section sec : sections) for (View v : sec.cards) if (v instanceof Pill) v.invalidate();
+    }
+
+    private void crossfade(Bitmap bm) {
         if (bm == null || isDestroyed()) return;
         ImageView old = wallFront;
         wallFront = wallBack;
@@ -2608,10 +2663,32 @@ public class MainActivity extends Activity {
                     // The photo covers the whole screen now: the plain colour under it needn't be painted.
                     root.setBackground(null);
                     getWindow().setBackgroundDrawable(null);
+                    // A panel open over it (Settings → Wallpaper) shows the new photo through its glass.
+                    refreshPanelGlass();
                 }).start();
         firstWallpaper = false;
-        wallBlur = blurred;
-        applyBlur();
+    }
+
+    /**
+     * The open panel's glass is a picture of what's behind it; when that changes (a new wallpaper),
+     * take it again, and switch the text between dark and white if the brightness behind has flipped.
+     */
+    private void refreshPanelGlass() {
+        Panel p = panel;
+        if (p == null || root.getWidth() == 0 || p.view.getWidth() == 0) return;
+        p.view.setVisibility(View.INVISIBLE);
+        Bitmap shot = snapshot(4);
+        p.view.setVisibility(View.VISIBLE);
+        float sx = shot.getWidth() / (float) root.getWidth(), sy = shot.getHeight() / (float) root.getHeight();
+        boolean bright = Ui.brightness(shot, Math.round(p.view.getLeft() * sx), Math.round(p.view.getTop() * sy),
+                Math.round(p.view.getWidth() * sx), Math.round(p.view.getHeight() * sy)) > 0.55f;
+        boolean wasBright = !inkLight;
+        p.view.lightGlass(bright);
+        p.view.setBackdrop(Ui.clearBlur(shot));
+        if (bright != wasBright) {
+            setInk(bright);
+            p.refill();
+        }
     }
 
     // ---------------------------------------------------------------- entrance and helpers

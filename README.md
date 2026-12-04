@@ -19,14 +19,17 @@ No ads, no rows of recommendations, no account.
   HDMI 1–4 and AV. Rename any input, or keep the names set in the TV's settings.
 - **Two layouts** for Home, under **Settings → Look**:
   - **Tiles**: the 16:9 grid, with adjustable spacing across and down.
-  - **Pills**: round icon and name on light frosted glass.
+  - **Pills**: frosted capsules, each app's icon in the capsule's own lighter end, then its name.
 - **Focus like the macOS Dock**: the selected tile grows, the two beside it grow a little,
   and the rest of its row slides left and right to make room; nothing else moves. Its name shows in a
   small frosted pill above it, as in the macOS Dock. Scrolling glides on a
   spring, so holding the D-pad down moves smoothly instead of in jumps.
-- **Four icon sizes** (Tiny, Small, Medium, Large). Each layout
-  remembers its own size, section background and blur, so switching back finds it as you left it.
-- **Section backgrounds** of frosted glass, with the blur Light, Medium or Hard.
+- **Four icon sizes** (Tiny, Small, Medium, Large). Each layout remembers its own size, so switching
+  back finds it as you left it.
+- **Liquid Glass panels**: Settings and the menu-bar panels are clear glass with Apple's continuous
+  corners. What's behind shows through softly blurred, and follows a new wallpaper; text turns dark over
+  bright backgrounds and white over dark ones. OK on a menu-bar button opens its panel and OK again
+  closes it; Down goes into it, Left and Right move along the bar, and Back steps out one level.
 - **Updates itself** from this repo's GitHub releases: a new version downloads in the background and
   an **Update** button appears next to Home / Apps. **Settings → Updates** checks on demand.
 - **Every app** one tab over, in a full-screen A–Z list.
@@ -34,10 +37,13 @@ No ads, no rows of recommendations, no account.
   the list, and **Clear all** stops them all and says how much memory came back. Android 14 only lets
   the shell stop other apps, so Clear all goes through the TV's own network debugging: the first time,
   the TV asks to allow BeeshTV (choose Always allow). The list needs Usage access, asked for in setup.
-- **Dynamic wallpapers** from wallhaven.cc that follow the time of day (morning, day, evening, night),
-  in three styles: landscapes, cityscapes or the current season.
-- **Wi-Fi, Bluetooth, Inputs and Notifications** panels: see your network and nearby ones, which
-  devices are connected, switch HDMI, and read or clear notifications without leaving Home.
+- **40 wallpapers built in**, so nothing needs the internet: planes in flight (Emirates and Lufthansa
+  A380s, Qantas, jets against the setting sun), mountains at dusk, Mt Fuji, Japan at night, autumn.
+  Pick one under **Settings → Wallpaper**; it stays until you pick another.
+- **Power**: Standby, Restart and Shut down, from the button in front of Wi-Fi.
+- **Wi-Fi, Bluetooth, Inputs and Notifications** panels: switch Wi-Fi and Bluetooth on and off, see your
+  network and nearby ones, which devices are connected, switch HDMI, and read or clear notifications
+  without leaving Home. Power and the switches go through the TV's own network debugging, like Clear all.
 - **BEESH TV Suite**: setup offers the other BEESH apps, for now
   [BEESH Browser](https://github.com/bishwofic/BeeshTVBrowser). Open **BEESH TV Suite** to see them, each
   ticked; untick any you don't want and choose **Install**. Each comes from its own repo's newest release
@@ -148,8 +154,8 @@ adb shell appops set com.beeshtv.home REQUEST_INSTALL_PACKAGES allow
 
 | Page | |
 |---|---|
-| Look | Layout, icon size, spacing for Tiles, section background and its blur |
-| Wallpaper | Style, shuffle on or off (off keeps the photo on screen), how often it changes, next photo, fetch new photos |
+| Look | Layout, icon size, spacing for Tiles |
+| Wallpaper | Which of the 40 built-in photos is behind Home |
 | World clock | The city on the left of the menu bar, or off |
 | Updates | Installed version, check now, download and install, automatic downloads on or off |
 | Permissions | The setup list, with what's still missing |
@@ -233,7 +239,8 @@ adb shell settings put global private_dns_specifier dns.adguard-dns.com
 
 ## Credits
 
-- Photos are found through [wallhaven.cc](https://wallhaven.cc) and belong to their photographers.
+- Wallpapers from [Unsplash](https://unsplash.com) under the Unsplash License; each photographer is
+  credited in [launcher/WALLPAPER-CREDITS.md](launcher/WALLPAPER-CREDITS.md).
 - Location for the weather comes from the TV itself; without one, from [ipwho.is](https://ipwho.is).
 - Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0).
 - Typeface: [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) by Schibsted (SIL Open Font License).

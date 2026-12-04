@@ -40,13 +40,6 @@ final class Prefs {
     static final String[] SIZES = {"Tiny", "Small", "Medium", "Large"};
     /** Space between tiles in the Tiles layout, across and down, in dp. */
     static final int[] TILE_GAPS = {0, 5, 10, 15, 20, 30};
-    /** How blurred the section background is; the blurred photo covers the real one by this much. */
-    static final String[] BLUR_LEVELS = {"Light", "Medium", "Hard"};
-    static final int[] BLUR_ALPHA = {110, 190, 255};
-    static final int[] WALL_MINUTES = {5, 10, 15, 30, 60};
-
-    static final String[] WALL_STYLES = {"Landscapes", "Cityscapes", "Seasons"};
-
     /** Your apps, in order; apps that aren't installed are skipped. Everything else is in Other apps. */
     static final String DEFAULT_FAVOURITES = String.join(",",
             "com.netflix.ninja", "com.amazon.amazonvideo.livingroom", "com.apple.atve.androidtv.appletv",
@@ -72,12 +65,6 @@ final class Prefs {
     /** "icon_size.tiles", "icon_size.pills" for the current layout. */
     private String perLayout(String key) { return key + "." + LAYOUTS[layout()].toLowerCase(java.util.Locale.ROOT); }
 
-    boolean sectionWrap() { return sp.getBoolean(perLayout("section_wrap"), false); }
-    void setSectionWrap(boolean v) { sp.edit().putBoolean(perLayout("section_wrap"), v).apply(); }
-
-    int blurLevel() { return Math.floorMod(sp.getInt(perLayout("blur_level"), 1), BLUR_LEVELS.length); }
-    void setBlurLevel(int v) { sp.edit().putInt(perLayout("blur_level"), Math.floorMod(v, BLUR_LEVELS.length)).apply(); }
-
     /** Rows, Metro and Dock (2–4) are gone; a TV that had one of them gets Tiles. */
     int layout() { return sp.getInt("layout", TILES) == PILLS ? PILLS : TILES; }
     void setLayout(int v) { sp.edit().putInt("layout", Math.floorMod(v, LAYOUTS.length)).apply(); }
@@ -98,19 +85,9 @@ final class Prefs {
     int tileGapY() { return sp.getInt("tile_gap_y", 5); }
     void setTileGapY(int v) { sp.edit().putInt("tile_gap_y", v).apply(); }
 
-    int wallStyle() { return sp.getInt("wall_style", 0); }
-    void setWallStyle(int v) { sp.edit().putInt("wall_style", Math.floorMod(v, WALL_STYLES.length)).apply(); }
-
-    int wallMinutes() { return sp.getInt("wall_minutes", 10); }
-    void setWallMinutes(int v) { sp.edit().putInt("wall_minutes", v).apply(); }
-
-    /** Photos change by themselves (on the interval and with the time of day). Off keeps one photo. */
-    boolean wallShuffle() { return sp.getBoolean("wall_shuffle", true); }
-    void setWallShuffle(boolean v) { sp.edit().putBoolean("wall_shuffle", v).apply(); }
-
-    /** The photo kept while shuffle is off. */
-    String wallPinned() { return sp.getString("wall_pinned", null); }
-    void setWallPinned(String key) { sp.edit().putString("wall_pinned", key).apply(); }
+    /** Which of the built-in photos is behind Home (see Wallpapers). */
+    int wallpaper() { return sp.getInt("wallpaper", 0); }
+    void setWallpaper(int v) { sp.edit().putInt("wallpaper", v).apply(); }
 
     /** The world clock's city (slot 0), or null when it's off. */
     String[] city(int slot) {

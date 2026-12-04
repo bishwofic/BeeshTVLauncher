@@ -110,7 +110,7 @@ final class Here {
 
     private String[] fromIp() {
         try {
-            JSONObject j = new JSONObject(new String(Wallpapers.get(
+            JSONObject j = new JSONObject(new String(Net.get(
                     "https://ipwho.is/?fields=success,city,latitude,longitude,country_code"), "UTF-8"));
             if (!j.optBoolean("success")) return null;
             return new String[]{j.getString("city"), TimeZone.getDefault().getID(),
